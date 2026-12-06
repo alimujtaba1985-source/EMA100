@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EMA Radar</title>
+<meta name="description" content="Alerts when a candle touches the 100 EMA on Binance spot coins.">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c1016" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* Layout: one column, sticky header with Start/Stop, three tabs at the bottom (Coins, Alerts, Setup). */
+:root {
+  --bg: #f5f6f8; --surface: #ffffff; --raised: #eceef2; --line: #dfe3ea;
+  --fg: #151a23; --muted: #5f6b7d;
+  --accent: #f0b90b; --on-accent: #181300; --accent-text: #8a6500;
+  --up: #0b8a5a; --down: #cf3345;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c1016; --surface: #141a22; --raised: #1c2430; --line: #242e3c;
+    --fg: #e7ebf1; --muted: #8793a5; --accent-text: #f0b90b;
+    --up: #2fc08a; --down: #f6566b;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.4 var(--sans); -webkit-tap-highlight-color: transparent;
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.gutter {
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 760px; margin: 0 auto; }
+
+/* Header */
+.top {
+  position: sticky; top: 0; z-index: 5; background: var(--bg);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 10px); padding-bottom: 8px;
+}
+.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand svg { flex: none; }
+h1 { margin: 0; font-size: 19px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
+.brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run {
+  flex: none; min-height: 44px; min-width: 84px; padding: 0 20px; border: 0; border-radius: 12px;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 15px;
+}
+.run[data-on="true"] { background: var(--raised); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+
+.status { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.dot[data-kind="live"] { background: var(--up); }
+.dot[data-kind="busy"] { background: var(--accent); }
+.dot[data-kind="error"] { background: var(--down); }
+.bar { height: 3px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+.bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
+
+/* Common controls */
+.search {
+  width: 100%; min-height: 46px; padding: 0 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+.search::placeholder { color: var(--muted); }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.btn {
+  min-height: 38px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 14px;
+  border: 1px solid var(--line); background: var(--surface);
+}
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-left: auto; }
+.seg button { min-height: 38px; padding: 0 12px; border: 0; background: var(--surface); font-weight: 600; font-size: 14px; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--fg); }
+.meta { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.note { color: var(--muted); font-size: 13px; }
+
+/* Coin list */
+.list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.row { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 9px 14px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+.row:last-child { border-bottom: 0; }
+.row[aria-checked="false"] { opacity: 0.5; }
+.chk { flex: none; width: 22px; height: 22px; border-radius: 6px; border: 2px solid var(--muted); position: relative; }
+.row[aria-checked="true"] .chk { background: var(--accent); border-color: var(--accent); }
+.row[aria-checked="true"] .chk::after {
+  content: ""; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px;
+  border: solid var(--on-accent); border-width: 0 2.5px 2.5px 0; transform: rotate(45deg);
+}
+.name { flex: 1; min-width: 0; }
+.name b { font-weight: 650; font-size: 15px; }
+.name i { font-style: normal; color: var(--muted); font-size: 13px; }
+.name small { display: block; margin-top: 1px; color: var(--muted); font: 12px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 52%; }
+.pill {
+  padding: 4px 6px; border-radius: 6px; background: var(--raised); color: var(--muted);
+  font: 600 11px/1 var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pill.up { color: var(--up); }
+.pill.down { color: var(--down); }
+.pill.touch { background: var(--accent); color: var(--on-accent); }
+.empty { padding: 28px 8px; text-align: center; color: var(--muted); }
+.empty b { display: block; color: var(--fg); margin-bottom: 4px; font-size: 16px; }
+
+/* Alerts */
+.alert { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.alert:last-child { border-bottom: 0; }
+.a-top { display: flex; align-items: baseline; gap: 8px; }
+.a-top b { font-size: 16px; }
+.a-top .tf { padding: 2px 6px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font: 700 11px var(--mono); }
+.a-top time { margin-left: auto; font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.a-mid { margin-top: 4px; font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.alert a { display: inline-block; margin-top: 6px; color: var(--accent-text); font-size: 13px; font-weight: 600; text-decoration: none; }
+.head-row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.head-row h2 { margin: 0; font-size: 17px; }
+
+/* Setup */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-top: 12px; }
+.card h2 { margin: 0 0 4px; font-size: 16px; }
+.card p { margin: 0 0 10px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { min-height: 40px; min-width: 52px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); font-weight: 600; font-size: 14px; }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.setting { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-top: 1px solid var(--line); }
+.setting:first-of-type { border-top: 0; }
+.switch { appearance: none; -webkit-appearance: none; flex: none; width: 48px; height: 28px; border-radius: 14px; background: var(--raised); border: 1px solid var(--line); position: relative; margin: 0; cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+.switch:checked { background: var(--accent); border-color: transparent; }
+.switch:checked::after { transform: translateX(20px); background: var(--on-accent); }
+
+/* Bottom tabs */
+.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--surface);
+  border-top: 1px solid var(--line);
+  padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+}
+.tabs button { flex: 1; min-height: 52px; border: 0; background: none; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--muted); position: relative; }
+.tabs button[aria-current="page"] { color: var(--fg); background: var(--raised); }
+.tabs svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#badge { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--down); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="top gutter">
+  <div class="wrap">
+    <div class="brand">
+      <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="9" fill="#0c1016"/>
+        <path d="M5 21 C12 11, 22 24, 31 14" fill="none" stroke="#f0b90b" stroke-width="2.6" stroke-linecap="round"/>
+        <rect x="16" y="11" width="4.4" height="14" rx="1" fill="#2fc08a"/>
+        <rect x="17.6" y="7" width="1.2" height="22" fill="#2fc08a"/>
+      </svg>
+      <div>
+        <h1>EMA Radar</h1>
+        <p>100 EMA touch alerts · Binance spot</p>
+      </div>
+    </div>
+    <button id="runBtn" class="run" type="button" data-on="false">Start</button>
+  </div>
+  <div class="wrap">
+    <div class="status"><span id="dot" class="dot" data-kind="idle"></span><span id="statusText">Stopped. Tap Start to begin.</span></div>
+    <div class="bar"><i id="barFill"></i></div>
+  </div>
+</header>
+
+<main class="gutter">
+  <div class="wrap">
+
+    <section id="view-coins" aria-label="Coins">
+      <div style="margin-top:12px">
+        <input id="search" class="search" type="search" placeholder="Search coins, e.g. BTC" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Search coins">
+      </div>
+      <div class="tools">
+        <button id="selAll" class="btn" type="button">Select all</button>
+        <button id="selNone" class="btn" type="button">Clear</button>
+        <button id="selTop" class="btn" type="button">Top 50</button>
+        <div id="showSeg" class="seg" role="group" aria-label="Show">
+          <button type="button" data-v="all" aria-pressed="true">All</button>
+          <button type="button" data-v="selected" aria-pressed="false">Selected</button>
+        </div>
+      </div>
+      <p id="coinsMeta" class="meta">Loading…</p>
+      <div id="coinsError" class="empty" hidden>
+        <b>Could not reach Binance</b>
+        Check your internet connection. Some regions block Binance.
+        <div style="margin-top:12px"><button id="retryCoins" class="btn primary" type="button">Try again</button></div>
+      </div>
+      <ul id="coinList" class="list" role="group" aria-label="Coin list"></ul>
+      <p id="coinsMore" class="note" hidden></p>
+      <div id="coinsEmpty" class="empty" hidden><b>No coins match</b>Try a different search or switch to All.</div>
+    </section>
+
+    <section id="view-alerts" aria-label="Alerts" hidden>
+      <div class="head-row">
+        <h2>Touch alerts</h2>
+        <button id="clearAlerts" class="btn" type="button" hidden>Clear</button>
+      </div>
+      <div id="alertsEmpty" class="empty">
+        <b>No alerts yet</b>
+        When a candle touches its 100 EMA on a selected coin, it shows up here and on your phone.
+      </div>
+      <ul id="alertList" class="list" hidden></ul>
+    </section>
+
+    <section id="view-setup" aria-label="Setup" hidden>
+      <div id="installCard" class="card" hidden>
+        <h2>Install the app</h2>
+        <p class="note">Add EMA Radar to your home screen so it opens like a normal app.</p>
+        <button id="installBtn" class="btn primary" type="button">Install</button>
+      </div>
+
+      <div class="card">
+        <h2>Timeframes</h2>
+        <p class="note">Pick one or more. A touch is checked on each timeframe separately.</p>
+        <div id="tfChips" class="chips"></div>
+      </div>
+
+      <div class="card">
+        <h2>Markets</h2>
+        <p class="note">Which quote currencies to list. USDT covers most coins.</p>
+        <div id="quoteChips" class="chips"></div>
+        <p id="estimate" class="note" style="margin:10px 0 0"></p>
+      </div>
+
+      <div class="card">
+        <h2>Alerts</h2>
+        <p id="notifState" class="note"></p>
+        <div class="chips" style="margin-bottom:6px">
+          <button id="enableNotif" class="btn primary" type="button" hidden>Turn on notifications</button>
+          <button id="testNotif" class="btn" type="button" hidden>Send test alert</button>
+        </div>
+        <label class="setting"><span>Sound</span><input id="optSound" class="switch" type="checkbox" role="switch"></label>
+        <label class="setting"><span>Vibration</span><input id="optVibrate" class="switch" type="checkbox" role="switch"></label>
+        <label class="setting"><span>Keep screen on while running</span><input id="optWake" class="switch" type="checkbox" role="switch"></label>
+      </div>
+
+      <div class="card">
+        <h2>How it works</h2>
+        <p class="note">An alert fires when the live candle's high and low range includes the 100 EMA, once per candle per coin. Coins already touching when you press Start stay quiet until the next candle.</p>
+        <p class="note" style="margin:0">Android pauses web pages in the background. Keep the app open with the screen on to receive alerts. Coins with fewer than 100 candles on a timeframe show n/a.</p>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button type="button" data-tab="coins" aria-current="page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>Coins
+  </button>
+  <button type="button" data-tab="alerts" aria-current="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg>Alerts<b id="badge" hidden>0</b>
+  </button>
+  <button type="button" data-tab="setup" aria-current="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"/></svg>Setup
+  </button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>
